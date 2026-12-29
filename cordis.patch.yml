@@ -1,0 +1,16 @@
+# Replace the shipped fetch backend with this bundle's explicit, per-request
+# transport choice. `searchProvider` and all other DSH network traffic keep
+# their existing transport policy.
+- id: web-fetch-http
+  name: "@deepseek-ai/dsh-web-fetch-http"
+  disabled: true
+
+- insert:
+    - id: web-fetch-system-proxy
+      name: dsh-web-fetch-system-proxy
+      config:
+        maxResponseBytes: 5000000
+        maxBodyChars: 100000
+        timeoutMs: 30000
+        maxRedirects: 5
+        userAgent: "deepseek-harness/0.4.0-alpha.1"

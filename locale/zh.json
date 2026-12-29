@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "系统代理抓取",
+    "description": "启用 Windows 系统代理时让 web_fetch 自动走代理，没有启用系统代理时显式直连。"
+  }
+}

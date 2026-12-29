@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "System proxy fetch",
+    "description": "Routes web_fetch through the active Windows HTTP proxy and connects directly when no system proxy is enabled."
+  }
+}

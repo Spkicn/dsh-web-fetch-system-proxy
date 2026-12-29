@@ -1,0 +1,38 @@
+{
+  "name": "dsh-web-fetch-system-proxy",
+  "version": "0.1.0",
+  "description": "Make DeepSeek Harness web_fetch follow the active Windows system proxy, with explicit direct connections when it is disabled.",
+  "license": "MIT",
+  "author": "Spkicn",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": "^0.4.0-alpha.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check-package.mjs",
+    "prepack": "npm test && npm run check"
+  },
+  "dependencies": {
+    "undici": "8.12.4"
+  }
+}
