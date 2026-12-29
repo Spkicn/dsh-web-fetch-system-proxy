@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "System proxy fetch",
-    "description": "Routes web_fetch through the active Windows HTTP proxy and connects directly when no system proxy is enabled."
+    "description": "Routes web_fetch by the active Windows system proxy and lets model API calls choose direct, system proxy, or a fixed proxy port."
   }
 }

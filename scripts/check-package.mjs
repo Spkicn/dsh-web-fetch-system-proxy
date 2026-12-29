@@ -11,7 +11,8 @@ assert.equal(manifest.type, 'module')
 assert.equal(manifest.engines.dsh, '^0.4.0-alpha.1')
 assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
 assert.equal(manifest.dependencies.undici, '8.12.4')
-assert.deepEqual(Object.keys(manifest.dependencies), ['undici'], 'keep the runtime dependency surface minimal')
+assert.equal(manifest.dependencies['@deepseek-ai/schemastery'], '3.20.2-alpha.3')
+assert.deepEqual(Object.keys(manifest.dependencies), ['@deepseek-ai/schemastery', 'undici'], 'keep the runtime dependency surface minimal')
 
 for (const field of ['.', './locale/*.json', './icon', './package.json']) {
   assert.ok(manifest.exports[field], `missing export ${field}`)
@@ -41,9 +42,19 @@ const patch = await readFile(path.join(root, 'cordis.patch.yml'), 'utf8')
 assert.match(patch, /id: web-fetch-http[\s\S]*disabled: true/)
 assert.match(patch, /name: dsh-web-fetch-system-proxy/)
 
-for (const source of ['src/index.js', 'src/provider.js', 'src/proxy-route.js', 'src/windows-registry.js', 'src/transport-failure.js', 'src/errors.js']) {
+for (const source of [
+  'src/index.js',
+  'src/provider.js',
+  'src/model-api-proxy.js',
+  'src/proxy-route.js',
+  'src/windows-registry.js',
+  'src/transport-failure.js',
+  'src/errors.js',
+]) {
   const text = await readFile(path.join(root, source), 'utf8')
-  assert.doesNotMatch(text, /from ['"]@deepseek-ai\//, `${source} must not import DSH internals at runtime`)
+  const dshImports = [...text.matchAll(/from ['"](@deepseek-ai\/[^'"]+)['"]/g)].map(match => match[1])
+  const allowed = source === 'src/index.js' ? ['@deepseek-ai/schemastery'] : []
+  assert.deepEqual(dshImports, allowed, `${source} may import only the public schema library where declared`)
 }
 
 console.log(`package checks passed: ${manifest.name}@${manifest.version}`)

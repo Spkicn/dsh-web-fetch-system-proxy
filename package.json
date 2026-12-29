@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-fetch-system-proxy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Make DeepSeek Harness web_fetch follow the active Windows system proxy, with explicit direct connections when it is disabled.",
   "license": "MIT",
   "author": "Spkicn",
@@ -33,6 +33,7 @@
     "prepack": "npm test && npm run check"
   },
   "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.2-alpha.3",
     "undici": "8.12.4"
   }
 }

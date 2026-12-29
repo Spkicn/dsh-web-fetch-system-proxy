@@ -42,7 +42,10 @@ function positiveFinite(name, value) {
  * @returns {typeof DEFAULT_LIMITS}
  */
 export function resolveLimits(config = {}) {
-  const limits = { ...DEFAULT_LIMITS, ...config }
+  const limits = {}
+  for (const [name, fallback] of Object.entries(DEFAULT_LIMITS)) {
+    limits[name] = Object.hasOwn(config, name) ? config[name] : fallback
+  }
   positiveFinite('maxResponseBytes', limits.maxResponseBytes)
   positiveFinite('maxBodyChars', limits.maxBodyChars)
   positiveFinite('timeoutMs', limits.timeoutMs)

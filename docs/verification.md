@@ -45,3 +45,16 @@
 - `npm run check`：通过。
 - `npm pack --dry-run --ignore-scripts`：16 个文件，包内无测试、CI 或本机状态文件。
 - 首次推送触发的 GitHub Actions CI（run `52504724213`）在 `windows-latest` 的 Node 22 与 Node 24 两个 job 均成功：`npm ci`、`npm test`、`npm run check`、`npm pack --dry-run` 全部通过。
+
+## 2026-12-29 模型 API 路由增量验证（0.2.0）
+
+本节记录后续增加 `modelApiProxy` 后的实机检查，仍是点时刻证据。
+
+- 更新本地链接目录中的源码与依赖后，用 `plugin_manager` 对精确条目 `include:web-fetch-system-proxy` 执行 `set_plugin(enabled: true)`，返回 `application: "applied"`。随后 `cordis_inspect` 的 Config 目录从原先无 schema 的 `absent` 变为 `schema`，证明运行中的 DSH 已读取新的 `Config` 与默认值。既有无关告警仍是缺失的三个 `@local/*` 插件，与本次功能无关。
+- 默认 `modelApiProxy: direct`：重载后当前模型会话继续产生后续推理与工具调用，没有因临时包装 `globalThis.fetch` 而中断；流外工具与本地抓取继续工作。
+- 固定端口实测：在 `127.0.0.1:18991` 启动一个仅观察 CONNECT 目标并原样透传 TLS 的临时转发代理。把本地 `cordis.patch.yml` 中的 `modelApiProxy` 临时设为 `"18991"` 并重载插件；下一次真实模型推理期间，临时代理记录了多次 `CONNECT wb.spkicn.cn:443`，随后模型会话正常继续。代理未终止 TLS，也未读取提示词、响应内容或密钥。这次观察证明真实模型 SDK 的请求确实使用了配置的固定端口。
+- 恢复：立即把配置恢复为 `direct` 并再次重载，随后停止临时代理；后续模型回复和工具执行仍正常。临时端口没有写入提交历史。
+- `system` 模式由自动化测试用本地假代理验证了真实请求、每流一次 Windows 快照及下一次流重新读取；没有为现场验证再次切换真实 Windows 系统代理。Windows 系统代理此前已实测在 `127.0.0.1:7897` 活动，`web_fetch` 仍按既有行为使用它。
+- 自动化：新增模型路由测试后共 46 项通过、0 失败；`npm run check` 通过，验证依赖锁定为 `undici@8.12.4` 与公共配置库 `@deepseek-ai/schemastery@3.20.2-alpha.3`，以及只允许 `src/index.js` 导入该公共库。
+
+模型覆盖边界仍是：`modelApiProxy` 只处理 `llm/stream` 内通过全局 `fetch` 发出的 HTTP(S) 请求；不覆盖 WebSocket、原生 agents（例如 Bedrock）、模型发现、登录和凭据刷新。

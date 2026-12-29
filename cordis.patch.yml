@@ -14,3 +14,5 @@
         timeoutMs: 30000
         maxRedirects: 5
         userAgent: "deepseek-harness/0.4.0-alpha.1"
+        # Model API inference: "direct", "system", a fixed local port, or an HTTP(S) proxy URL.
+        modelApiProxy: direct
