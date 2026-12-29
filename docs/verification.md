@@ -44,4 +44,4 @@
 - `npm test`：37 项通过，0 失败（含只读当前注册表的冒烟测试）。
 - `npm run check`：通过。
 - `npm pack --dry-run --ignore-scripts`：16 个文件，包内无测试、CI 或本机状态文件。
-- 远程 CI 是否通过，以创建远程仓库并首次推送后的 Actions 结果为准；本记录不预先宣称 CI 已通过。
+- 首次推送触发的 GitHub Actions CI（run `52504724213`）在 `windows-latest` 的 Node 22 与 Node 24 两个 job 均成功：`npm ci`、`npm test`、`npm run check`、`npm pack --dry-run` 全部通过。
