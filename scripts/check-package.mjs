@@ -10,11 +10,17 @@ assert.equal(manifest.name, 'dsh-web-fetch-system-proxy')
 assert.equal(manifest.type, 'module')
 assert.equal(manifest.engines.dsh, '^0.4.0-alpha.1')
 assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
+assert.equal(manifest.dsh.client.platform, 'web')
+assert.equal(manifest.dsh.client.immediately, true)
+assert.deepEqual(manifest.dsh.client.inject, [
+  '@deepseek-ai/dsh-client-ui-plugin-manager',
+  '@deepseek-ai/dsh-client-ui-settings',
+])
 assert.equal(manifest.dependencies.undici, '8.12.4')
 assert.equal(manifest.dependencies['@deepseek-ai/schemastery'], '3.20.2-alpha.3')
 assert.deepEqual(Object.keys(manifest.dependencies), ['@deepseek-ai/schemastery', 'undici'], 'keep the runtime dependency surface minimal')
 
-for (const field of ['.', './locale/*.json', './icon', './package.json']) {
+for (const field of ['.', './client', './locale/*.json', './icon', './package.json']) {
   assert.ok(manifest.exports[field], `missing export ${field}`)
 }
 for (const entry of manifest.files) {
@@ -41,6 +47,12 @@ for (const forbidden of ['<script', '<style', '<foreignObject', '<image', 'onloa
 const patch = await readFile(path.join(root, 'cordis.patch.yml'), 'utf8')
 assert.match(patch, /id: web-fetch-http[\s\S]*disabled: true/)
 assert.match(patch, /name: dsh-web-fetch-system-proxy/)
+
+const client = await readFile(path.join(root, 'client.js'), 'utf8')
+assert.match(client, /__ModuleLoader__\.load\(\{[\s\S]*id: 'dsh-web-fetch-system-proxy'/)
+assert.match(client, /name: 'plugins\.row\.config'/)
+assert.match(client, /key: ROW_CONFIG_KEY/)
+assert.doesNotMatch(client, /@deepseek-ai\/dsh-client-ui-primitives/, 'the client must not import private UI primitives')
 
 for (const source of [
   'src/index.js',

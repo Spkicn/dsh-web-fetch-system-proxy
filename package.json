@@ -1,17 +1,19 @@
 {
   "name": "dsh-web-fetch-system-proxy",
-  "version": "0.2.0",
-  "description": "Make DeepSeek Harness web_fetch follow the active Windows system proxy, with explicit direct connections when it is disabled.",
+  "version": "0.3.0",
+  "description": "Control DSH web_fetch and model API proxy routing, with a native visual settings page.",
   "license": "MIT",
   "author": "Spkicn",
   "type": "module",
   "exports": {
     ".": "./src/index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
+    "client.js",
     "src",
     "locale",
     "cordis.patch.yml",
@@ -25,12 +27,25 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "check": "node scripts/check-package.mjs",
     "prepack": "npm test && npm run check"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-test-renderer": "19.3.1"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "3.20.2-alpha.3",

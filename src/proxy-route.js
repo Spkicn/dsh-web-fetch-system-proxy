@@ -55,6 +55,9 @@ export function normalizeProxyEndpoint(value) {
   if (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') {
     throw new ProxySettingsError('ProxyServer entries must name a proxy host and port, not a path', 'invalid')
   }
+  if (parsed.port === '0') {
+    throw new ProxySettingsError('ProxyServer contains an invalid proxy port 0', 'invalid')
+  }
   return parsed.href
 }
 

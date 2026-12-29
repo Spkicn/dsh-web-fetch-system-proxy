@@ -5,9 +5,9 @@
 - Windows 10/11 或兼容的测试环境
 - Node.js 22.19+（`undici@8.12.4` 的最低要求；当前实际验证：Node `24.11.1`、Windows）
 - npm（仓库提交 `package-lock.json`）
-- DSH `0.4.0-alpha.1`（本机安装提供了 `web` 服务与 `WebFetchProvider`）
+- DSH `0.4.0-alpha.1`（本机安装提供了 `web`、`llm` 服务，以及 Plugin Manager / Settings 的 Client 配置表单）
 
-运行期第三方依赖只有 `undici@8.12.4` 与公共 schema 库 `@deepseek-ai/schemastery@3.20.2-alpha.3`。源码是 ESM JavaScript，不需要编译。
+运行期第三方依赖只有 `undici@8.12.4` 与公共 schema 库 `@deepseek-ai/schemastery@3.20.2-alpha.3`。源码是 ESM JavaScript，Host 与 Client 产物都不需要编译。`react`、`react-dom` 与 `react-test-renderer` 是仅用于测试 Client 组件的 devDependencies，不会打进 npm 包。
 
 ## 安装依赖与运行检查
 
@@ -18,8 +18,8 @@ npm run check
 npm pack --dry-run
 ```
 
-- `npm test` 使用 `node:test`，测试文件为 `test/*.test.js`。当前 46 项测试约 0.6 秒。
-- `npm run check` 检查包清单、exports、locale、SVG 资源、补丁以及“运行时不导入 DSH 内部模块”的约束。
+- `npm test` 使用 `node:test`，测试文件为 `test/*.test.js`。当前 59 项测试约 0.8 秒；React 测试渲染器会打印一条 deprecated 提示，不影响退出码。
+- `npm run check` 检查包清单、Client 清单、exports、locale、SVG 资源、补丁以及“Host 只导入公共 schema 库、Client 不导入私有 primitives”的约束。
 - `npm pack --dry-run` 用来确认实际发布内容。`prepack` 会先再跑一遍测试和包检查。
 - CI 在 `windows-latest` 上用 Node 22 与 24 跑以上检查；若远程 Actions 尚未运行，不要把本机结果表述为 CI 已通过。
 
@@ -34,6 +34,7 @@ npm pack --dry-run
 | `test/provider.test.js` | 真实 HTTP 代理命中、禁用时代理仍直连、代理不可达时报错、HTTPS CONNECT、每次读取设置、重定向、大小/字符/类型限制、超时/取消、设置错误映射 |
 | `test/model-api-proxy.test.js` | `modelApiProxy` 三态解析、真实 HTTP 代理命中、固定端口/URL、系统快照每流一次、流外透明、direct/fixed 并发隔离、失败/提前取消清理、dispose 恢复原 `fetch` |
 | `test/plugin.test.js` | Cordis 注册、Config schema 默认值与数字端口、配置校验、bundle 替换关系 |
+| `test/client-ui.test.js` | Client 模块通过 `__ModuleLoader__` 注册、`plugins.row.config` 精确 key、双语字典、固定代理校验、脱敏摘要、真实 React SSR 与交互测试 |
 
 ### 真实路由如何在没有真实系统代理时测试
 
@@ -60,6 +61,17 @@ npm pack --dry-run
 
 这些是真实 `undici.fetch`、真实 `Agent`/`ProxyAgent` 和本地 socket 的集成，不是只比较 mock 布尔值。真实 DSH 的人工验证不能改注册表；可临时把已安装本地链接中的 `cordis.patch.yml` 的 `modelApiProxy` 改为一个本机临时转发代理端口，使用 DSH 插件管理重新应用，观察代理确实收到模型网关的 `CONNECT`，随后恢复 `direct` 并重启/重载。不要把这种临时端口写入提交。
 
+### Client 配置页怎样测试
+
+`client.js` 是原生模块加载器产物，不需要假造一个 HTML 预览页。`test/client-ui.test.js` 临时提供 `globalThis.__ModuleLoader__.load`，按真实 artifact 导入并捕获 factory；以真实 React 作为 `require('react')` 的返回值：
+
+- 注册测试传入 fake Cordis context，断言 locale 命名空间、双语字典键一致、slot 精确 key 与组件函数注册；真实 DSH 中再用 `cordis_inspect` 的 Client `Slots.listSubTree` 确认占用者 active。
+- `renderToStaticMarkup` 验证三种已接受值、固定输入、只读、加载/不可用和英文文案，并检查标签/aria 标记。
+- `react-test-renderer` 调用 radio 与输入的 `onChange`、按钮 `onClick`，断言只是草稿变化时不发送 mutation；非法端口阻止保存；保存发送唯一 `{ op: 'set', path: ['modelApiProxy'], value }` 并携带 snapshot revision；宿主返回 `false` 时显示拒绝且保留草稿；被拒绝保存后的恢复读若带来不同外部值，不覆盖未保存草稿且可重试；撤销恢复已接受值；宿主更新 state 后控件重新同步。
+- 固定值校验另与 Host `resolveModelApiProxy` 跑同一 corpus 的接受性对照，覆盖裸 `host:port`、IPv6、用户信息、路径、查询、片段、百分号编码及非法协议；不要让浏览器提示通过后仍被 Host 以不同规则拒绝。
+
+这些测试不渲染真实 DSH 页面，不替代浅/深色视觉检查。不要用独立的模拟 HTML 或截图宣传为真实 DSH 验证。若本机桌面授权不可用、独立浏览器访问本机 GUI 得到 401，应只报告真实槽位与 React 证据，并明确视觉验证尚未完成。
+
 ### 安全测试规则
 
 - **不要**为了测试而用脚本、`reg add`、PowerShell 或界面自动化修改真实的 `ProxyEnable`、`ProxyServer`、`ProxyOverride`。
@@ -73,11 +85,12 @@ npm pack --dry-run
 git diff --check
 node --check src/provider.js
 node --check src/proxy-route.js
+node --check client.js
 npm test
 npm run check
 ```
 
-若修改了文档结构或元数据，重新运行 `npm pack --dry-run`，核对 README、LICENSE、docs、locale、icon、patch 与 src 均在包内，而 `test/`、`AGENTS.md`、CI 配置按 `files` 策略不必进入 npm 包。Git 仓库当然保留它们。
+若修改了文档结构或元数据，重新运行 `npm pack --dry-run`，核对 README、LICENSE、docs、locale、icon、patch、src 与根目录的 `client.js` 均在包内，而 `test/`、`AGENTS.md`、CI 配置按 `files` 策略不必进入 npm 包；devDependencies 也不会作为运行期依赖安装进 profile。Git 仓库当然保留测试与 AGENTS。
 
 ## 在本机 DSH 中验证
 
@@ -88,8 +101,9 @@ npm run check
 3. 检查返回的 `application` / `warnings` / bundle 状态。`applied` 才表示这次组合已经生效；只看到文件存在或日志打印不算。
 4. 通过运行时检查确认 `web-fetch-system-proxy` 行被加载、`Config` 状态为 `schema`、fetch provider 列表出现 `HTTP (Windows system proxy)`，并确认内置 `web-fetch-http` 行没有同时注册相同 id。
 5. 在具备 `web_fetch` 的 Agent 里调用真实工具。若当前 Windows 手动代理启用，它应走该代理；关闭后下一次调用应直连。不要通过改注册表来做这个人工验证，应由用户在 Windows 设置中决定是否切换。
-6. 核对模型策略：默认 `direct` 下当前模型会话应可继续；固定端口验证时，临时启动一个只观察 `CONNECT host:443` 并透传 TLS 的本机代理，不要终止 TLS 或记录提示词/密钥。把 `cordis.patch.yml` 临时设为该端口，通过 `plugin_manager set_plugin` 对精确条目 `include:web-fetch-system-proxy` 重新应用；下一次真实模型推理应在代理端产生 `CONNECT`，然后恢复文件中的 `direct` 并再次应用。配置 schema 识别、真实命中、恢复默认三者都要检查。
-7. 记录验证限制：例如自动化测试未证明 PAC、NTLM、SOCKS 或真实 HTTPS 隧道内容；模型路由仅覆盖 `llm/stream` 内走全局 `fetch` 的 HTTP(S) 调用，不覆盖 WebSocket、原生 agents、模型发现或登录；DSH alpha 的后续版本也未承诺兼容。
+6. 核对模型策略：默认 `direct` 下当前模型会话应可继续；固定端口验证时，临时启动一个只观察 `CONNECT host:443` 并透传 TLS 的本机代理，不要终止 TLS 或记录提示词/密钥。可通过界面配置页或临时改本地链接的 `cordis.patch.yml`，再 `plugin_manager set_plugin` 对精确条目 `include:web-fetch-system-proxy` 重新应用；下一次真实模型推理应在代理端产生 `CONNECT`，然后恢复 `direct` 并再次应用。配置 schema 识别、真实命中、恢复默认三者都要检查。
+7. 核对可视化页：Client 重载后，`cordis_inspect` Client `Slots.listSubTree(root: 'plugins.row.config')` 的 occupants 应包含 active 的 `dsh-web-fetch-system-proxy#web-fetch-system-proxy`。在已认证 DSH 界面进入 Plugins → Installed → 系统代理路由 → 点击组件行“系统代理路由”，检查中文标签、当前已保存徽标、三张模式卡片、保存/撤销按钮。可安全验证的模式切换为 `direct → system → 保存 → 再选 direct → 保存`；若确认要试固定端口，输入非法 `0` 应先看到错误且保存禁用。保存后核对 Host schema/config 值已回读，重启或新会话仍保持。不得为了验证而改注册表。
+8. 记录验证限制：例如自动化测试未证明 PAC、NTLM、SOCKS 或真实 HTTPS 隧道内容；模型路由仅覆盖 `llm/stream` 内走全局 `fetch` 的 HTTP(S) 调用，不覆盖 WebSocket、原生 agents、模型发现或登录；若没有已认证界面，不要声称完成截图、浅/深色或真实点击保存的验证；DSH alpha 的后续版本也未承诺兼容。
 
 如果要把当前代码更新到已安装的本地目录实例：先确认插件管理器是否引用该目录或已复制文件。若是本地目录链接，改完后按 DSH 文档建议重新应用/启用该行以触发重载；若管理器复制了文件，重新安装或发布新版本后再验证。不要假定修改磁盘文件等于运行中的插件已经更新。
 

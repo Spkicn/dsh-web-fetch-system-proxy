@@ -2,12 +2,23 @@
 
 [![CI](https://github.com/Spkicn/dsh-web-fetch-system-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/Spkicn/dsh-web-fetch-system-proxy/actions/workflows/ci.yml)
 
-一个 DeepSeek Harness（DSH）Host-only bundle，提供两个相互独立的网络出口策略：
+一个带原生 DSH 配置页的插件，提供两个相互独立的网络出口策略：
 
 - **`web_fetch`** 自动跟随 **Windows 当前用户的静态系统代理**：启用时走代理，未启用时显式直连；每次抓取重新读取，切换设置后下一次调用即生效。
 - **模型 API 推理请求** 由 `modelApiProxy` 配置：走系统代理、完全不使用代理，或固定到一个本机代理端口 / HTTP(S) 代理 URL。
 
-> 当前版本：`0.2.0`。针对 DSH `0.4.0-alpha.1` 的 `web` / `llm` 服务契约开发和验证。系统代理读取仅支持 Windows WinINET 手动配置的 HTTP/HTTPS 代理。
+> 当前版本：`0.3.0`。针对 DSH `0.4.0-alpha.1` 的 `web` / `llm` 服务与 Client 槽位开发和验证。系统代理读取仅支持 Windows WinINET 手动配置的 HTTP/HTTPS 代理。
+
+## 可视化配置
+
+`modelApiProxy` 可以直接在 DSH 界面里修改，不需要手动编辑 YAML：
+
+1. 打开侧栏 **Plugins（插件）**，进入 **Installed（已安装）**，选择本插件（标题：**系统代理路由**）。
+2. 在插件详情的组件行中点击 **系统代理路由** 行名称，进入独立配置页；插件已注册原生 `plugins.row.config`。
+3. 选择 **不走代理**、**跟随系统代理** 或 **固定代理**。选择“固定代理”后，可直接输入本机端口（例如 `7890`），也可输入 `http://127.0.0.1:7890` 等完整 HTTP(S) URL。
+4. 点击 **保存**。DSH 的配置编辑器会以原子方式写入 profile 并重新应用插件；页面会显示保存成功或拒绝提示。还可以在保存前 **撤销更改**。
+
+页面会显示当前已保存的值，自动校验端口范围与代理 URL，并在不合法、配置只读或 DSH 拒绝保存时给出可见反馈。保存只修改 `modelApiProxy` 一项，不会覆盖 `web_fetch` 的其他限制配置。当前可视化页只覆盖模型 API 出口；`maxResponseBytes` 等高级限额仍通过配置文件调整。
 
 ## `web_fetch` 的行为
 
@@ -24,6 +35,8 @@
 ## 模型 API 代理：`modelApiProxy`
 
 模型推理走 DSH 的 `llm/stream` 调用。每种底层协议通常经 `globalThis.fetch` 发出 HTTP(S) 请求，因此插件在该调用期间绑定一个异步上下文，为模型 SDK 的 `fetch` 提供显式 dispatcher。选择如下：
+
+界面里的三种模式与下面的配置值一一对应；插件导出的 `Config` schema 让 DSH 校验这些值，配置页使用同一 Host 配置事务保存它们。
 
 | 配置值 | 模式 | 行为 |
 |---|---|---|
@@ -101,7 +114,7 @@ git clone https://github.com/Spkicn/dsh-web-fetch-system-proxy.git
 | `userAgent` | `deepseek-harness/0.4.0-alpha.1` | `web_fetch` 请求的产品 User-Agent |
 | `modelApiProxy` | `direct` | 模型推理出口：`direct`、`system`、固定代理端口或固定 HTTP(S) URL |
 
-在 profile 补丁中覆盖 **`web-fetch-system-proxy` 行**时，请提供完整 `config`（DSH 的配置覆盖是整体替换，不会深合并）。例如：
+日常调整 `modelApiProxy` 请优先使用上面的可视化配置页。只有界面不适用、需要修改高级限额，或需要批量配置时，再在 profile 补丁中覆盖 **`web-fetch-system-proxy` 行**；此时请提供完整 `config`（DSH 的配置覆盖是整体替换，不会深合并）。例如：
 
 ```yaml
 - id: web-fetch-system-proxy
@@ -114,7 +127,7 @@ git clone https://github.com/Spkicn/dsh-web-fetch-system-proxy.git
     modelApiProxy: "7890"
 ```
 
-配置改动在 DSH 重新加载该插件行后作用于新请求；已经开始的模型流保持它开始时捕获的策略与 dispatcher。Windows 的系统代理地址、绕过列表和开关不在这个插件里配置，始终由 Windows 设置提供。
+界面保存或文件改动在 DSH 重新加载该插件行后作用于新请求；已经开始的模型流保持它开始时捕获的策略与 dispatcher。Windows 的系统代理地址、绕过列表和开关不在这个插件里配置，始终由 Windows 设置提供。
 
 ## 常见问题
 
@@ -124,7 +137,7 @@ git clone https://github.com/Spkicn/dsh-web-fetch-system-proxy.git
 
 **怎样给模型走固定端口？**
 
-将 `modelApiProxy` 设为端口字符串 `"7890"` 或数字 `7890`，它等价于 `http://127.0.0.1:7890/`。若代理监听另一台主机、使用 HTTPS 入口或需要 URL 中的认证信息，则直接写完整 HTTP(S) URL。不要填写 SOCKS URL。
+在插件配置页选择 **固定代理**，输入端口 `7890` 并保存；它等价于 `http://127.0.0.1:7890/`。若代理监听另一台主机、使用 HTTPS 入口或需要 URL 中的认证信息，则在输入框中填写完整 HTTP(S) URL。手动配置时对应 `modelApiProxy: "7890"` 或数字 `7890`。不要填写 SOCKS URL。
 
 **浏览器能上网，`web_fetch` 或 `system` 模型模式报代理不可用？**
 
@@ -143,7 +156,7 @@ npm run check
 npm pack --dry-run
 ```
 
-测试会启动本机临时 HTTP 服务和假代理，覆盖真实 HTTP 转发、HTTPS CONNECT、代理开关、固定端口/URL、模型请求的三态路由、并行隔离、取消清理、重定向、大小限制等；测试不会写真实注册表。详细命令、测试映射和本地 DSH 验证流程见 [开发指南](docs/development.md)，安装与在线验证结果见 [验证记录](docs/verification.md)。
+测试会启动本机临时 HTTP 服务和假代理，覆盖真实 HTTP 转发、HTTPS CONNECT、代理开关、固定端口/URL、模型请求的三态路由、并行隔离、取消清理、重定向、大小限制等；Client 侧还使用真实 React 做服务端渲染和交互状态测试，覆盖三种模式、表单校验、保存参数、拒绝反馈和只读状态。测试不会写真实注册表。详细命令、测试映射和本地 DSH 验证流程见 [开发指南](docs/development.md)，安装与在线验证结果见 [验证记录](docs/verification.md)。
 
 ## 目录
 
@@ -155,6 +168,7 @@ src/
   proxy-route.js         纯函数：解析 ProxyServer、绕过规则与系统路由决策
   windows-registry.js    读取 WinINET 设置并构造快照
   transport-failure.js   网络错误到 WEB_FETCH_* 的映射
+client.js                原生 DSH 配置页（React 工厂、三态控件、校验与保存）
 test/                    Node 内置测试运行器与本地代理夹具
 docs/                    架构、开发和验证记录
 cordis.patch.yml         DSH bundle 组合补丁与默认配置

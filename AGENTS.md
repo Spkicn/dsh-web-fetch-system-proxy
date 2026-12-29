@@ -4,19 +4,20 @@
 
 ## 项目目标
 
-`dsh-web-fetch-system-proxy` 是 DSH 的 Host-only bundle：
+`dsh-web-fetch-system-proxy` 是带 Host 与原生 Client 配置页的 DSH bundle：
 
 - 让 `web_fetch` 每次执行时按 Windows 当前用户的静态系统代理选择传输：启用时走代理，未启用时显式直连。
 - 通过 `modelApiProxy` 为模型 API 推理选择出口：默认显式直连，也可跟随当前系统代理，或固定到一个代理端口 / HTTP(S) 代理 URL。
+- 在 DSH Plugins 页面提供原生 Client 配置页，让用户点选并保存 `modelApiProxy`，不需要手动编辑 YAML。
 
 基线环境：DSH `0.4.0-alpha.1`、Windows、Node `>=22.19.0`、npm、ESM。源码是可直接运行的 JavaScript（带 JSDoc），**不要引入不必要的构建步骤**。
 
 ## 常用命令
 
 ```powershell
-npm install                 # 安装 undici 与公共 schema 库；lockfile 必须一起提交
-npm test                    # Node 内置测试运行器，约 1 秒
-npm run check               # 清单、元数据、图标、导出与运行时依赖检查
+npm install                 # 安装运行依赖与测试 React；lockfile 必须一起提交
+npm test                    # Host + Client 测试，当前 59 项，约 1 秒
+npm run check               # 清单、Client 接入、元数据、图标、导出与依赖检查
 npm pack --dry-run          # 核对发布包实际包含哪些文件
 ```
 
@@ -32,6 +33,9 @@ npm pack --dry-run          # 核对发布包实际包含哪些文件
 6. **替换是显式的。** `cordis.patch.yml` 禁用内置 `web-fetch-http` 并插入本 provider，保持公开 provider id 为 `http`。不要覆盖整个 `web` 服务行：那会丢掉用户或组合层的 `searchProvider` 等配置。
 7. **注册与清理交给 Cordis。** 新增资源必须由插件上下文拥有；不要在仓库外手改 `$DSH_HOME`、profile 的 `package.json` 或 `cordis.patch.yml`。本机安装和启用只通过 `plugin_manager` 或用户明确指示完成。
 8. **模型全局 fetch 适配必须严格可逆。** 仅可在公开 `llm/stream` waterfall 内建立每流 `AsyncLocalStorage`；内层 `.next()`/`.return()` 必须在对应 store 中执行。模型流之外必须逐参数委托安装前的 `fetch`。bridge 必须引用计数并等待活动 scope 清零，卸载时仅当全局 `fetch` 仍指向自己的适配器才恢复原函数。模型流专属 dispatcher 必须在完成、异常或取消时关闭，不能把模型策略写进全局 dispatcher 或环境。
+9. **可视配置走 DSH 自己的配置事务。** `client.js` 必须使用全局模块加载器的 lazy factory，id 等于包名，`factory(require)` 只从模块表取 React；不得导入 `@deepseek-ai/dsh-client-ui-primitives` 或其他私有的 Client 包，不重复打包 React。配置页必须以 `plugins.row.config` 精确 key `dsh-web-fetch-system-proxy#web-fetch-system-proxy` 注册，并保留双语 `locale` 命名空间。
+10. **界面只提交明确路径。** 页面消费宿主给的 `form.state/form.mutate`，保存只发 `{op:'set',path:['modelApiProxy'],value}` 并带 snapshot revision；不得直接读写 profile/YAML、绕过 Host schema 或修改其他字段。保存前保留草稿，显示成功/拒绝/传输错误，只读时禁用全部编辑；成功保存后的新模型请求才使用新策略。
+11. **视觉只用主题 token。** Client 样式必须局部作用域、只引用 `--dsw-alias-*`（以及宿主原生按钮/radius 的既有变量）并带合理 fallback，不写死颜色；跟随 DSH 控件语义、键盘焦点与 `prefers-reduced-motion`。凭据 URL 在摘要/徽标只显示脱敏值。
 
 ## 路由规则
 
@@ -47,6 +51,7 @@ Windows 代理设置只读。`ProxyServer` 既可写裸 `host:port`，也可写 
 - **测试绝不能修改真实 Windows 代理设置、注册表或用户网络状态。** 注册表解析用固定字符串；路由和读取错误用注入的 `readSettings` / `execFile` 替身。允许对当前注册表做只读冒烟测试。
 - 代理路径用 `test/helpers/http-fixtures.js` 的本地假代理验证真实请求：HTTP 绝对 URL、HTTPS `CONNECT`、代理拒绝连接、直连绕过全局 dispatcher。
 - 模型路由测试必须设置一个与真实全局 `fetch` 不同的 sentinel，证明流内显式选路、流外透明委托；覆盖 direct 忽略全局代理、system 每流一次快照、fixed 端口/URL 不读注册表、两种模式并发隔离、异常/提前取消释放 scope、dispose 后恢复原函数。不得仅用 mock 返回被路由的布尔值代替真实网络路径。
+- Client 变更必须更新 `test/client-ui.test.js` 并保留真实 React SSR + 交互测试：表单校验、草稿 dirty、非法输入阻止保存、唯一 mutation path/value/revision、成功与拒绝反馈、撤销、宿主快照回读、双语与只读。不要靠模拟 HTML/截图冒充 DSH 页面；若没有已认证界面，要明确报告视觉验证限制。
 - 新增路径选择、不支持配置或安全分支时，同时保留“非静默回退”断言。
 - 测试新增后台服务、socket、定时器或 dispatcher 时，必须在 `finally` 或 `t.after` 中释放，保证 runner 可退出。
 - 不打印真实代理凭据。错误文本要保留有界说明，但不要把带 `user:pass@` 的代理 URL 原样暴露。
@@ -57,6 +62,7 @@ Windows 代理设置只读。`ProxyServer` 既可写裸 `host:port`，也可写 
 - 架构不变量、优先级或 DSH 集成方式变了，更新架构文档；命令、测试夹具或安装流程变了，更新开发文档。
 - 保持标题与描述为纯文本，图标为自包含 SVG（`36×36` viewBox、无脚本、无外链、≤256 KiB）。
 - `package.json` 的 `files`、`exports`、`dsh.bundle.patch`、`engines.dsh` 与依赖版本属于交付契约，改前先核对真实运行版本和 `npm pack --dry-run`。
+- Client 清单的 `dsh.client.platform/immediately/inject`、`exports["./client"]` 与根目录 `client.js` 也是交付契约。`react`、`react-dom`、`react-test-renderer` 只能是 devDependencies；不要在运行期依赖里增加它们。
 
 ## 代码风格
 

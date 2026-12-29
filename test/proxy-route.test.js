@@ -105,7 +105,7 @@ for (const patch of [
 }
 
 test('malformed or missing enabled proxy settings are invalid, never direct', () => {
-  for (const proxyServer of ['', 'http=host:1;bad', 'http://user:pass@host:80/path', 'https://']) {
+  for (const proxyServer of ['', 'http=host:1;bad', 'http://user:pass@host:80/path', 'https://', 'http://host:0']) {
     const route = routeForSettings(settings({ proxyServer }), target('http://example.com/'))
     assert.equal(route.kind, 'unsupported', proxyServer)
     assert.equal(route.errorCode, 'WEB_PROXY_SETTINGS_INVALID', proxyServer)

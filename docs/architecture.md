@@ -19,9 +19,12 @@ DSH `0.4.0-alpha.1` 的 `web_fetch` 由 `ctx.web` 的 fetch provider 执行。�
 | `src/model-api-proxy.js` | 解析 `modelApiProxy`，把 `llm/stream` 与 SDK 的 `fetch` 用异步上下文关联，管理每个模型流的 dispatcher | 是：网络 |
 | `src/transport-failure.js` | 把底层网络错误映射为稳定的 `WEB_FETCH_*` 说明 | 否 |
 | `src/errors.js` | 对外错误形状与内部设置错误类别 | 否 |
+| `client.js` | 浏览器侧原生配置页：注册 `plugins.row.config`、三态表单、校验、保存与反馈 | 否 |
 | `cordis.patch.yml` | 禁用内置 HTTP fetch 行，插入本 bundle 的插件行 | 声明 |
 
 运行时第三方依赖只有锁定版本的 `undici` 和公共配置 schema 库 `@deepseek-ai/schemastery`，不导入 DSH 的内部实现模块。Host 接入点是 `ctx.web.registerFetchProvider()`、`llm/stream` 事件和 Cordis 的生命周期管理。
+
+浏览器侧通过 `dsh.client` 清单声明 `./client`，由 DSH 的模块加载器取得 React（不重复打包 React，也不导入私有的 `@deepseek-ai/dsh-client-ui-primitives`）。仓库里的 `react`、`react-dom`、`react-test-renderer` 仅是开发测试依赖，不随插件运行期安装，也不进入 npm 发布包。
 
 ## 一次 `web_fetch` 的路径
 
@@ -157,6 +160,52 @@ bridge 用引用计数支持多个插件实例或重载重叠；用 active scope
 - `Config` 使用 schemastery 声明所有字段及默认值；宿主可据此校验插件行与呈现配置。`modelApiProxy` 接受字符串或数字，加载时完成端口/URL/模式解析。
 - 配置改动由 DSH 重载插件行生效；已开始的模型流保持它开始时捕获的策略和 dispatcher，新模型流读取新配置。
 - 依赖版本锁定到 DSH 本轮使用的公共库；升级 DSH 后需重新核对 `llm/stream` 的参数签名、pi-ai/OpenAI/Anthropic 对全局 fetch 的解析方式以及 `Config` 行为。
+
+## 可视化配置页
+
+### 槽位与键
+
+`client.js` 是自包含的浏览器产物，按 DSH 的 lazy factory 格式通过 `window.__ModuleLoader__.load()` 注册，id 为包名 `dsh-web-fetch-system-proxy`。`package.json` 的 `dsh.client` 声明 `platform: "web"`、`immediately: true`，并依赖已加载的 Plugin Manager 与 Settings 客户端包；`exports["./client"]` 指向这个文件。
+
+Factory 返回的 Cordis 插件注入 `slots` 与 `locale`：
+
+- 用 `ctx.effect(() => ctx.locale.register(NS, DICTS))` 注册中文和英文页面文案，由 `ctx.locale` 负责回退和清理；
+- 用 `ctx.slots.inject('plugins.row.config', ...)` 注册 key 为 `dsh-web-fetch-system-proxy#web-fetch-system-proxy` 的页面，`locale` 绑定本文案命名空间。
+
+这个 key 必须与包名和 bundle patch 中的 row id 完全一致。Plugin Manager 正是按此 key 决定该行是否出现配置入口，并把 `view: "summary" | "page"` 与配置表单传给页面。注册成功后 `cordis_inspect` 的 `plugins.row.config` 占用者中会出现这个精确 key；仅导出 Host `Config` 不会自动生成这一项。
+
+### 数据流与保存
+
+页面不直接读写 YAML 或调用自定义后端，而是消费 Plugin Manager 传入的 `form`：
+
+1. `form.state.status/value/writable/revision` 是 Host 已接受的配置快照，`value.modelApiProxy` 决定初始模式、“当前已保存”标记与只读状态。
+2. 三个原生 radio 对应 `direct`、`system`、`fixed`。选择模式或填写固定端口/URL 只修改组件本地草稿，并计算“是否有未保存更改”；不会立即写入配置。
+3. 固定模式要求非空；端口必须是 1–65535 的整数；完整 URL 仅接受 HTTP(S)，不允许路径、查询、片段或端口 0。这里的客户端校验用于即时反馈；Host 的 `resolveModelApiProxy()`/`Config` 仍是权威，不能绕过。
+4. 保存调用 `form.mutate([{ op: 'set', path: ['modelApiProxy'], value }], form.state.revision)`。DSH 的 Settings/Config Editor 负责 revision 冲突检查、完整行配置校验、原子写回 profile 与插件重新应用；页面只改这一条路径，其他字段由宿主保留。
+5. Promise 返回 `true` 显示成功；`false` 显示“DSH 未接受”；传输异常显示无法连接。拒绝或失败不会丢掉当前草稿，按钮恢复后可重试。草稿有效且已改动且 `writable` 时才可保存；只读时会禁用模式、输入框与按钮并显示说明。
+6. Host 快照的 `modelApiProxy` 改变后，`useEffect` 只在草稿原本干净，或新接受值正好等于当前草稿（例如本页刚保存成功）时重新同步 radio 与固定输入；例如 `off` 与 `direct` 都归一为“不走代理”。若一次被拒绝/冲突的保存后宿主恢复读到了另一个外部值，而用户仍有不同的未保存草稿，则保留草稿并重新计算 dirty，使重试不会丢失用户输入。Client 对固定值的校验与 Host 接受性还有 corpus parity 测试。
+
+固定代理值里若带 `user:pass@`，编辑输入框需要显示该值供用户修改；“当前已保存”徽标、`summary` 文案与自动测试只展示脱敏形式，避免在摘要或日志里无意重复暴露凭据。配置本身不是秘密存储，带凭据 URL 会保存在 profile 配置中。
+
+成功提示绑定到本次提交的规范化 accepted key；如果另一个会话或恢复读把快照换成不同值，旧的成功/拒绝通知会被清除，不会与新的“当前已保存”徽标矛盾。拒绝/传输失败通知绑定到发生时的 accepted key，后续快照前进或变化即不再显示。
+
+### 视觉与可访问性
+
+- `client.js` 在组件内渲染一段 `.wfsp-*` 作用域的 style 元素，卸载时随之移除；不使用全局 DOM 查询、不注入外部 stylesheet、不依赖私有 primitives。
+- 颜色只引用 DSH 主题 token（`--dsw-alias-bg-layer-*`、`--dsw-alias-label-*`、`--dsw-alias-border-*`、`--dsw-alias-brand-primary`、状态色与原生按钮 token），因此随浅色/深色主题切换。状态亮色只做边框或圆点；正文（成功反馈、只读提示）使用 `label-primary`，避免把浅色主题下对比度不足的 status token 直接作为小字号文字。布局用弹性列、auto-fit 卡片网格和 560px 以下的单列样式，能随详情栏宽度收缩。
+- 模式是原生 radio + label + fieldset/legend，键盘焦点可见；固定输入有显式 label、提示与错误说明，`aria-invalid`、`aria-describedby` 和 `role=alert` 同步；保存/拒绝用 `aria-live`，保存中设置 `aria-busy`。页面尊重 `prefers-reduced-motion`。
+- 页面文案来自 `ctx.locale` 的 `zh`/`en` 字典；键集合由测试保证一致。
+
+### 测试策略与验证限制
+
+无需浏览器即可测试 Client：
+
+- `test/client-ui.test.js` 用假的 `__ModuleLoader__` 导入浏览器产物，确认注册 id、slot、key、locale 与组件类型；
+- 纯函数测试覆盖已接受值归一、固定代理校验、dirty 计算、脱敏摘要；
+- 使用真实 React 做 `renderToStaticMarkup`，验证三态、英文、加载/不可用、只读与无障碍属性；
+- 使用 `react-test-renderer` 驱动真实事件处理器，验证切换、非法输入阻止保存、原子 mutation 的 `path/value/revision`、成功文案、宿主拒绝后保留草稿与重试、外部恢复值不覆盖不同草稿（重试携带恢复后的 revision）、外部已接受值变化后清除旧通知、撤销与重新同步。它是开发依赖，运行时有告警但不影响发布包。
+
+真实 DSH 页面仍需安装后的视觉检查。当前环境的本机 GUI 需要已认证页面：独立浏览器会话只得到 401，桌面窗口的电脑操作授权超时。运行时槽位 active 与真实 React 测试能证明模块被加载、组件能渲染和交互；没有截图时不能宣称已检查实际像素布局或浅/深色外观。
 
 ## 为什么替换内置 provider
 

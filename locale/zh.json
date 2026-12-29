@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "系统代理抓取",
-    "description": "让 web_fetch 跟随 Windows 系统代理，并可为模型 API 调用选择直连、系统代理或固定代理端口。"
+    "title": "系统代理路由",
+    "description": "控制 web_fetch 与模型 API 的代理出口。点击插件行即可选择直连、系统代理或固定代理端口。"
   }
 }

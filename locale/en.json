@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "System proxy fetch",
-    "description": "Routes web_fetch by the active Windows system proxy and lets model API calls choose direct, system proxy, or a fixed proxy port."
+    "title": "System proxy routing",
+    "description": "Controls web_fetch and model API proxy routing. Open this plugin row to choose direct, system proxy, or a fixed proxy port."
   }
 }

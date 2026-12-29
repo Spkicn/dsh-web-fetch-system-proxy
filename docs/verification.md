@@ -58,3 +58,15 @@
 - 自动化：新增模型路由测试后共 46 项通过、0 失败；`npm run check` 通过，验证依赖锁定为 `undici@8.12.4` 与公共配置库 `@deepseek-ai/schemastery@3.20.2-alpha.3`，以及只允许 `src/index.js` 导入该公共库。
 
 模型覆盖边界仍是：`modelApiProxy` 只处理 `llm/stream` 内通过全局 `fetch` 发出的 HTTP(S) 请求；不覆盖 WebSocket、原生 agents（例如 Bedrock）、模型发现、登录和凭据刷新。
+
+## 2026-12-29 可视化配置页增量验证（0.3.0）
+
+- 本地链接目录加入 `client.js` 与 `dsh.client` 清单后，对精确条目 `include:web-fetch-system-proxy` 再次执行 `plugin_manager set_plugin(enabled: true)`，返回 `application: "applied"`。
+- `cordis_inspect` 的 Host `Config` 仍显示该行 `status: "schema"`，投影包含 `modelApiProxy` 的默认值 `direct` 及字符串/数字类型分支。
+- `cordis_inspect` 的 Client `Slots.listSubTree(root: "plugins.row.config")` 在重载后显示 active 占用者 `dsh-web-fetch-system-proxy#web-fetch-system-proxy`，说明浏览器的模块加载器已加载新的 `client.js`，注册的是能被 Plugin Manager 精确分发的配置页。
+- 自动化：`npm test` 共 59 项通过、0 失败。Client 测试用真实 React 服务端渲染三种模式、固定代理输入、双语、加载/不可用、只读状态；再用 `react-test-renderer` 驱动事件，验证非法输入阻止保存、撤销、提交唯一 `modelApiProxy` 的 `set` 路径和 revision、成功提示、宿主拒绝时保留草稿、拒绝后的外部恢复值不覆盖不同的未保存草稿且可重试、宿主快照变化后的控件同步。Client/Host 校验接受性还跑同一 corpus 对照。渲染器自身的 deprecated 提示不影响测试结果。
+- `npm run check` 通过；`npm pack --dry-run --ignore-scripts` 显示 18 个文件，已包含根目录 `client.js`，不包含测试与 devDependencies 的 React 包。
+
+**视觉验证限制：** 本机桌面窗口的 Computer Use 授权请求超时，独立浏览器会话访问 DSH GUI 返回 401，因此本次没有执行真实界面截图、浅/深色像素检查或通过鼠标点击完成保存。已有证据是 DSH 运行时 Client slot 已 active、组件经真实 React 渲染与交互测试；不能把它表述为已完成真实页面的视觉验收。用户重新加载/刷新 Plugins 页面后应能从“系统代理路由”行进入配置页。
+
+只读 UI/UX 评审随后基于源码、DSH 0.4.0-alpha.1 的真实主题 token 与测试给出结论：没有阻断性功能缺陷。评审指出的两处真实问题已修复——浅色主题下成功/只读正文改用 `label-primary`（状态色仅作圆点/边框，避免低对比度小字），以及外部已接受值变化后不再残留旧保存/拒绝通知。评审另指出的 Client/Host 校验范围和恢复读后丢失草稿两处中间问题，也已以 corpus parity、草稿保留和 revision 前进测试固定。可选的统一原生字段边框/触摸字号未在此次范围内调整。
