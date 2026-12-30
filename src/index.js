@@ -36,7 +36,10 @@ export const Config = z.object({
   timeoutMs: z.number().default(DEFAULT_LIMITS.timeoutMs),
   maxRedirects: z.number().default(DEFAULT_LIMITS.maxRedirects),
   userAgent: z.string().default(DEFAULT_USER_AGENT),
-  modelApiProxy: z.union([z.string(), z.number()]).default(DEFAULT_MODEL_API_PROXY),
+  // DSH only exposes volatile fields as editable settings. Updates replace the
+  // value behind this stable reference without remounting the plugin, so read
+  // it when each new model stream starts rather than capturing it here.
+  modelApiProxy: z.union([z.string(), z.number()]).default(DEFAULT_MODEL_API_PROXY).volatile(),
 })
 
 /**
@@ -48,8 +51,15 @@ export const Config = z.object({
  */
 export function apply(ctx, config = {}) {
   const limits = resolveLimits(config)
-  const modelProxy = resolveModelApiProxy(config.modelApiProxy)
+  const modelProxyConfig = config.modelApiProxy
+  const readModelProxy = () => resolveModelApiProxy(
+    typeof modelProxyConfig?.get === 'function' ? modelProxyConfig.get() : modelProxyConfig,
+  )
+  // Preserve fail-fast startup behavior for invalid configuration. Later DSH
+  // settings writes update the volatile reference in place; each new stream
+  // revalidates the current value in the routing callback.
+  readModelProxy()
   const provider = new SystemProxyFetchProvider(limits)
   ctx.web.registerFetchProvider(provider)
-  installModelApiRouting(ctx, modelProxy)
+  installModelApiRouting(ctx, readModelProxy)
 }

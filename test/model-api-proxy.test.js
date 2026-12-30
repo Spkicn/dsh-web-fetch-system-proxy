@@ -233,6 +233,64 @@ test('parallel model streams keep direct and fixed routes isolated and outside c
   }
 })
 
+test('a live config getter is read at stream start and an in-flight stream keeps its captured route', async t => {
+  let originHits = 0
+  let proxyHits = 0
+  const origin = await startHttpServer((_request, response) => {
+    originHits += 1
+    response.writeHead(200, { 'content-type': 'text/plain' })
+    response.end('captured-direct')
+  })
+  t.after(() => origin.close())
+  const proxy = await startHttpProxy({
+    onRequest(_request, response) {
+      proxyHits += 1
+      response.writeHead(200, { 'content-type': 'text/plain' })
+      response.end('updated-proxy')
+    },
+  })
+  t.after(() => proxy.close())
+
+  let reads = 0
+  let current = 'direct'
+  const routing = createModelApiRouting(() => {
+    reads += 1
+    return resolveModelApiProxy(current)
+  })
+  try {
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const first = consume(routing, async function* () {
+      await gate
+      yield await (await globalThis.fetch(`${origin.url}/v1/captured`)).text()
+    })
+    // The listener has already read and captured its config before awaiting
+    // the first provider pull. Updating the live value must not retarget it.
+    current = String(proxy.port)
+    release()
+    assert.equal(await first, 'captured-direct')
+    assert.equal(reads, 1)
+    assert.equal(originHits, 1)
+    assert.equal(proxyHits, 0)
+
+    assert.equal(await consume(routing, () => oneRequest(`${origin.url}/v1/next`)), 'updated-proxy')
+    assert.equal(reads, 2)
+    assert.equal(originHits, 1)
+    assert.equal(proxyHits, 1)
+
+    current = 'not-a-proxy'
+    await assert.rejects(
+      consume(routing, () => oneRequest(`${origin.url}/v1/invalid`)),
+      error => error instanceof WebFetchError && error.code === 'WEB_PROXY_SETTINGS_INVALID',
+    )
+    assert.equal(reads, 3)
+    assert.equal(originHits, 1)
+    assert.equal(proxyHits, 1)
+  } finally {
+    routing.dispose()
+  }
+})
+
 test('a failing stream rejects visibly; a cancelled stream releases its scope; dispose restores original fetch', async () => {
   const actualFetch = globalThis.fetch
   const sentinel = async () => new Response('outside')

@@ -16,7 +16,7 @@
 
 ```powershell
 npm install                 # 安装运行依赖与测试 React；lockfile 必须一起提交
-npm test                    # Host + Client 测试，当前 59 项，约 1 秒
+npm test                    # Host + Client 测试，当前 61 项，约 1 秒
 npm run check               # 清单、Client 接入、元数据、图标、导出与依赖检查
 npm pack --dry-run          # 核对发布包实际包含哪些文件
 ```
@@ -35,7 +35,8 @@ npm pack --dry-run          # 核对发布包实际包含哪些文件
 8. **模型全局 fetch 适配必须严格可逆。** 仅可在公开 `llm/stream` waterfall 内建立每流 `AsyncLocalStorage`；内层 `.next()`/`.return()` 必须在对应 store 中执行。模型流之外必须逐参数委托安装前的 `fetch`。bridge 必须引用计数并等待活动 scope 清零，卸载时仅当全局 `fetch` 仍指向自己的适配器才恢复原函数。模型流专属 dispatcher 必须在完成、异常或取消时关闭，不能把模型策略写进全局 dispatcher 或环境。
 9. **可视配置走 DSH 自己的配置事务。** `client.js` 必须使用全局模块加载器的 lazy factory，id 等于包名，`factory(require)` 只从模块表取 React；不得导入 `@deepseek-ai/dsh-client-ui-primitives` 或其他私有的 Client 包，不重复打包 React。配置页必须以 `plugins.row.config` 精确 key `dsh-web-fetch-system-proxy#web-fetch-system-proxy` 注册，并保留双语 `locale` 命名空间。
 10. **界面只提交明确路径。** 页面消费宿主给的 `form.state/form.mutate`，保存只发 `{op:'set',path:['modelApiProxy'],value}` 并带 snapshot revision；不得直接读写 profile/YAML、绕过 Host schema 或修改其他字段。保存前保留草稿，显示成功/拒绝/传输错误，只读时禁用全部编辑；成功保存后的新模型请求才使用新策略。
-11. **视觉只用主题 token。** Client 样式必须局部作用域、只引用 `--dsw-alias-*`（以及宿主原生按钮/radius 的既有变量）并带合理 fallback，不写死颜色；跟随 DSH 控件语义、键盘焦点与 `prefers-reduced-motion`。凭据 URL 在摘要/徽标只显示脱敏值。
+11. **`modelApiProxy` 必须保持 DSH 的实时配置契约。** 它必须是 `Config` 中唯一的 `.volatile()` 字段，其余限额字段保持普通配置。DSH Settings 只投影 volatile 字段；若没有它，Plugin Manager 不会传 `form`，Client 再正确也只会停在“正在读取当前配置…”。volatile 更新不会重新调用 `apply`，所以 `apply` 只能保留稳定引用，由每个新模型流开始时读取 `.get()`、解析并捕获一次；不得在 `apply` 时冻结路由值。无效实时值必须显式失败，不能直连。仅断言 Client slot active 不能替代真实页面验收。
+12. **视觉只用主题 token。** Client 样式必须局部作用域、只引用 `--dsw-alias-*`（以及宿主原生按钮/radius 的既有变量）并带合理 fallback，不写死颜色；跟随 DSH 控件语义、键盘焦点与 `prefers-reduced-motion`。凭据 URL 在摘要/徽标只显示脱敏值。
 
 ## 路由规则
 
@@ -50,7 +51,7 @@ Windows 代理设置只读。`ProxyServer` 既可写裸 `host:port`，也可写 
 - 行为变化必须有测试，先跑 `npm test` 和 `npm run check`。
 - **测试绝不能修改真实 Windows 代理设置、注册表或用户网络状态。** 注册表解析用固定字符串；路由和读取错误用注入的 `readSettings` / `execFile` 替身。允许对当前注册表做只读冒烟测试。
 - 代理路径用 `test/helpers/http-fixtures.js` 的本地假代理验证真实请求：HTTP 绝对 URL、HTTPS `CONNECT`、代理拒绝连接、直连绕过全局 dispatcher。
-- 模型路由测试必须设置一个与真实全局 `fetch` 不同的 sentinel，证明流内显式选路、流外透明委托；覆盖 direct 忽略全局代理、system 每流一次快照、fixed 端口/URL 不读注册表、两种模式并发隔离、异常/提前取消释放 scope、dispose 后恢复原函数。不得仅用 mock 返回被路由的布尔值代替真实网络路径。
+- 模型路由测试必须设置一个与真实全局 `fetch` 不同的 sentinel，证明流内显式选路、流外透明委托；覆盖 direct 忽略全局代理、system 每流一次快照、fixed 端口/URL 不读注册表、两种模式并发隔离、异常/提前取消释放 scope、dispose 后恢复原函数。不得仅用 mock 返回被路由的布尔值代替真实网络路径。还要用真实的 Schemastery volatile 引用与 Loader 写入符号覆盖“更新后下一次流生效、在途流保留旧策略、非法实时值显式失败”，防止再次把配置值冻结在 `apply`。
 - Client 变更必须更新 `test/client-ui.test.js` 并保留真实 React SSR + 交互测试：表单校验、草稿 dirty、非法输入阻止保存、唯一 mutation path/value/revision、成功与拒绝反馈、撤销、宿主快照回读、双语与只读。不要靠模拟 HTML/截图冒充 DSH 页面；若没有已认证界面，要明确报告视觉验证限制。
 - 新增路径选择、不支持配置或安全分支时，同时保留“非静默回退”断言。
 - 测试新增后台服务、socket、定时器或 dispatcher 时，必须在 `finally` 或 `t.after` 中释放，保证 runner 可退出。

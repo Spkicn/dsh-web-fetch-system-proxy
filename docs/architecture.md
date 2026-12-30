@@ -125,7 +125,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings
 | 端口数字或数字字符串 | `{ mode: 'fixed', proxyUrl: 'http://127.0.0.1:<port>/' }` | 固定本机 HTTP 代理，不读注册表 |
 | 显式 `http(s)://...` URL | `{ mode: 'fixed', proxyUrl }` | 固定给定代理 URL，不读注册表 |
 
-固定模式不应用 Windows 的绕过列表，也不因为目标是回环而绕过，因为用户已明确指定该出口。端口必须是 1–65535 的整数；URL 不能带路径、查询或片段，SOCKS 等非 HTTP(S) 协议在加载配置时被拒绝。`direct` 是默认值，避免让尚未配置的安装依赖启动环境中的代理变量。
+固定模式不应用 Windows 的绕过列表，也不因为目标是回环而绕过，因为用户已明确指定该出口。端口必须是 1–65535 的整数；URL 不能带路径、查询或片段，SOCKS 等非 HTTP(S) 协议会被拒绝。插件启动时先验证配置一次；实时配置被更新后，每个新模型流也会重新解析并验证。`direct` 是默认值，避免让尚未配置的安装依赖启动环境中的代理变量。
 
 ### 为什么需要异步上下文
 
@@ -134,7 +134,7 @@ pi-ai 的 OpenAI-compatible、Responses、Anthropic 等协议最终把请求交�
 - 覆盖或包装 `ctx.llm` 内部 adapter：依赖私有字段和 pi-ai 快照结构，版本变化会静默失效。
 - 在公开的 `llm/stream` waterfall 中识别一次模型流，并让该流期间的 SDK `fetch` 选择 dispatcher。
 
-本插件采用后者。`installModelApiRouting()` 注册一个同步的 `llm/stream` 监听：每次调用创建 `ModelFetchScope`，并返回一个转发原 chunks 的异步迭代器。转发器在每次拉取内层迭代器时进入该 scope 的 `AsyncLocalStorage.store`，因此 pi-ai 及其 SDK 的 `await` 续体和 `fetch` 调用都看得到当前模型流的策略。这不是靠“在调用期间临时改一下全局变量”实现，两个并行模型流可以拥有不同的 store。
+本插件采用后者。`installModelApiRouting()` 注册一个同步的 `llm/stream` 监听：每次调用先读取当前实时配置并创建 `ModelFetchScope`，再返回一个转发原 chunks 的异步迭代器。转发器在每次拉取内层迭代器时进入该 scope 的 `AsyncLocalStorage.store`，因此 pi-ai 及其 SDK 的 `await` 续体和 `fetch` 调用都看得到当前模型流的策略。这不是靠“在调用期间临时改一下全局变量”实现，两个并行模型流可以拥有不同的 store。
 
 pi-ai 还可以选择 WebSocket 或原生 Bedrock agents；这些路径不使用这里承载策略的 `fetch`。模型目录发现、登录和凭据刷新也不经过 `llm/stream`。所以文档把配置范围限定为模型推理期间经全局 `fetch` 的 HTTP(S) 请求。
 
@@ -157,8 +157,9 @@ bridge 用引用计数支持多个插件实例或重载重叠；用 active scope
 
 ### 配置与兼容性边界
 
-- `Config` 使用 schemastery 声明所有字段及默认值；宿主可据此校验插件行与呈现配置。`modelApiProxy` 接受字符串或数字，加载时完成端口/URL/模式解析。
-- 配置改动由 DSH 重载插件行生效；已开始的模型流保持它开始时捕获的策略和 dispatcher，新模型流读取新配置。
+- `Config` 使用 schemastery 声明所有字段及默认值；宿主可据此校验插件行与呈现配置。`modelApiProxy` 接受字符串或数字，是 `Config` 中唯一的 `.volatile()` 字段；其余限额字段仍是普通配置。
+- DSH 的 Loader 对仅改变 volatile 字段的更新会校验候选值，然后原地写入稳定引用并发出 `loader/volatile-update`，不会重新执行插件的 `apply`。因此 `apply` 只保留这个引用，并在每个新模型流开始时调用 `.get()`、解析一次；该流随后一直使用捕获的已解析路由，已经开始的流不会被新保存的值改道。普通字段变化或代码更新仍走插件行重载。
+- `installModelApiRouting()` / `createModelApiRouting()` 既接受已解析路由（单元测试和静态调用），也接受“每个流读取一次”的配置 getter。getter 抛错时返回一个在首次拉取即显式失败的异步流（`WEB_PROXY_SETTINGS_INVALID`），既不会让宿主因同步异常退出，也不会静默直连。
 - 依赖版本锁定到 DSH 本轮使用的公共库；升级 DSH 后需重新核对 `llm/stream` 的参数签名、pi-ai/OpenAI/Anthropic 对全局 fetch 的解析方式以及 `Config` 行为。
 
 ## 可视化配置页
@@ -174,14 +175,16 @@ Factory 返回的 Cordis 插件注入 `slots` 与 `locale`：
 
 这个 key 必须与包名和 bundle patch 中的 row id 完全一致。Plugin Manager 正是按此 key 决定该行是否出现配置入口，并把 `view: "summary" | "page"` 与配置表单传给页面。注册成功后 `cordis_inspect` 的 `plugins.row.config` 占用者中会出现这个精确 key；仅导出 Host `Config` 不会自动生成这一项。
 
+**只有 slot key 还不够：** DSH `settings.describe()` 只投影带 `.volatile()` 的配置字段。若本插件的 `Config` 没有 volatile 字段，配置命名空间不会出现在该镜像里，Plugin Manager 的 `formFor()` 会传 `form: undefined`；只注册了 slot 的页面仍会显示，但拿不到 `form.state`，于是停在加载提示。`modelApiProxy` 的 `.volatile()` 声明、Host 对稳定引用的实时读取以及 Client slot 必须一起保留；`test/plugin.test.js` 和真实 DSH 页面验证分别固定这两个契约。
+
 ### 数据流与保存
 
 页面不直接读写 YAML 或调用自定义后端，而是消费 Plugin Manager 传入的 `form`：
 
 1. `form.state.status/value/writable/revision` 是 Host 已接受的配置快照，`value.modelApiProxy` 决定初始模式、“当前已保存”标记与只读状态。
 2. 三个原生 radio 对应 `direct`、`system`、`fixed`。选择模式或填写固定端口/URL 只修改组件本地草稿，并计算“是否有未保存更改”；不会立即写入配置。
-3. 固定模式要求非空；端口必须是 1–65535 的整数；完整 URL 仅接受 HTTP(S)，不允许路径、查询、片段或端口 0。这里的客户端校验用于即时反馈；Host 的 `resolveModelApiProxy()`/`Config` 仍是权威，不能绕过。
-4. 保存调用 `form.mutate([{ op: 'set', path: ['modelApiProxy'], value }], form.state.revision)`。DSH 的 Settings/Config Editor 负责 revision 冲突检查、完整行配置校验、原子写回 profile 与插件重新应用；页面只改这一条路径，其他字段由宿主保留。
+3. 固定模式要求非空；端口必须是 1–65535 的整数；完整 URL 仅接受 HTTP(S)，不允许路径、查询、片段或端口 0。这里的客户端校验用于即时反馈；DSH `Config` 的结构校验、配置事务以及 Host 的 `resolveModelApiProxy()` 分别在保存和流启动时参与，不能靠页面绕过。
+4. 保存调用 `form.mutate([{ op: 'set', path: ['modelApiProxy'], value }], form.state.revision)`。DSH 的 Settings/Config Editor 负责 revision 冲突检查、完整 Config 校验与原子写回 profile；因为只有 volatile 字段改变，Loader 原地更新运行中插件的稳定引用而不重新挂载它。页面只改这一条路径，其他字段由宿主保留。
 5. Promise 返回 `true` 显示成功；`false` 显示“DSH 未接受”；传输异常显示无法连接。拒绝或失败不会丢掉当前草稿，按钮恢复后可重试。草稿有效且已改动且 `writable` 时才可保存；只读时会禁用模式、输入框与按钮并显示说明。
 6. Host 快照的 `modelApiProxy` 改变后，`useEffect` 只在草稿原本干净，或新接受值正好等于当前草稿（例如本页刚保存成功）时重新同步 radio 与固定输入；例如 `off` 与 `direct` 都归一为“不走代理”。若一次被拒绝/冲突的保存后宿主恢复读到了另一个外部值，而用户仍有不同的未保存草稿，则保留草稿并重新计算 dirty，使重试不会丢失用户输入。Client 对固定值的校验与 Host 接受性还有 corpus parity 测试。
 
@@ -204,8 +207,10 @@ Factory 返回的 Cordis 插件注入 `slots` 与 `locale`：
 - 纯函数测试覆盖已接受值归一、固定代理校验、dirty 计算、脱敏摘要；
 - 使用真实 React 做 `renderToStaticMarkup`，验证三态、英文、加载/不可用、只读与无障碍属性；
 - 使用 `react-test-renderer` 驱动真实事件处理器，验证切换、非法输入阻止保存、原子 mutation 的 `path/value/revision`、成功文案、宿主拒绝后保留草稿与重试、外部恢复值不覆盖不同草稿（重试携带恢复后的 revision）、外部已接受值变化后清除旧通知、撤销与重新同步。它是开发依赖，运行时有告警但不影响发布包。
+- `test/plugin.test.js` 还断言 `modelApiProxy` 是唯一带 `meta.volatile` 的字段，并用真实 Schemastery 解析得到可写稳定引用；通过 DSH Loader 使用的 `cosmokit.volatile.write` 符号更新该引用，验证不更换监听器/注册的前提下下一次模型流改走新代理，非法实时值显式拒绝。
+- `test/model-api-proxy.test.js` 验证配置 getter 每个流只读一次、已经在途的流保留启动时捕获的旧出口，而之后的新流采用新值。
 
-真实 DSH 页面仍需安装后的视觉检查。当前环境的本机 GUI 需要已认证页面：独立浏览器会话只得到 401，桌面窗口的电脑操作授权超时。运行时槽位 active 与真实 React 测试能证明模块被加载、组件能渲染和交互；没有截图时不能宣称已检查实际像素布局或浅/深色外观。
+2026-12-30 已在已认证的本机 DSH 深色界面完成真实点击验证：配置页显示已保存值和三张模式卡片，切换、保存、错误提示与重新进入后的回读均可用。该次验证不包含浅色主题截图或每种狭窄布局的像素检查；不能把深色页面和 React 自动化当作已完成全部视觉主题验收。
 
 ## 为什么替换内置 provider
 

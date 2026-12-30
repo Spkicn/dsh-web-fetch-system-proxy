@@ -8,6 +8,11 @@
  * every call outside a model stream is forwarded unchanged to the fetch that
  * was present before this plugin. Agents and dispatchers are scoped to the
  * stream and closed when it ends, fails, or is cancelled.
+ *
+ * DSH settings save `modelApiProxy` by updating a volatile reference in place.
+ * The optional config getter is evaluated at the start of each model stream,
+ * so already-running streams keep their initial route and the next stream sees
+ * the latest accepted value.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -209,6 +214,16 @@ function releaseModelFetchBridge(bridge) {
   cleanupModelFetchBridge(bridge)
 }
 
+function failedModelStream(error) {
+  const detail = error instanceof Error ? error.message : String(error)
+  const failure = new WebFetchError(
+    `model API proxy: invalid configuration: ${detail}`,
+    'WEB_PROXY_SETTINGS_INVALID',
+    { cause: error },
+  )
+  return (async function* failModelStream() { throw failure })()
+}
+
 async function* relayModelStream(bridge, scope, next) {
   bridge.active += 1
   let iterator
@@ -239,16 +254,24 @@ async function* relayModelStream(bridge, scope, next) {
  * Create the `llm/stream` listener plus its explicit disposer. Kept separate
  * from Cordis so tests can drive the same lifecycle without a running Host.
  *
- * @param {ReturnType<typeof resolveModelApiProxy>} config
+ * @param {ReturnType<typeof resolveModelApiProxy> | (() => ReturnType<typeof resolveModelApiProxy>)} config
+ *   resolved config, or a getter read once when each new stream starts
  * @param {{ fetchImpl?: typeof undiciFetch, readSettings?: typeof readWindowsProxySettings }} [options]
  */
 export function createModelApiRouting(config, options = {}) {
   const bridge = acquireModelFetchBridge()
+  const readConfig = typeof config === 'function' ? config : () => config
   let disposed = false
   return {
     handleStream(_options, next) {
       if (disposed) return next()
-      const scope = new ModelFetchScope(config, {
+      let current
+      try {
+        current = readConfig()
+      } catch (error) {
+        return failedModelStream(error)
+      }
+      const scope = new ModelFetchScope(current, {
         ...options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl },
         ...options.readSettings === undefined ? {} : { readSettings: options.readSettings },
         fallbackFetch: bridge.originalFetch,

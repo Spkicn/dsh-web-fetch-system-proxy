@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-fetch-system-proxy",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Control DSH web_fetch and model API proxy routing, with a native visual settings page.",
   "license": "MIT",
   "author": "Spkicn",

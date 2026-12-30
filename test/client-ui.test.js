@@ -41,14 +41,8 @@ function pageProps({ value = 'direct', writable = true, status = 'ready', view =
     form: {
       state: {
         status,
-        value: status === 'loading' || status === 'unavailable' ? undefined : {
-          maxResponseBytes: 5_000_000,
-          maxBodyChars: 100_000,
-          timeoutMs: 30_000,
-          maxRedirects: 5,
-          userAgent: 'deepseek-harness/0.4.0-alpha.1',
-          modelApiProxy: value,
-        },
+        // DSH settings projects only volatile Config fields to the page.
+        value: status === 'loading' || status === 'unavailable' ? undefined : { modelApiProxy: value },
         base: {},
         user: {},
         revision,
